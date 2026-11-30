@@ -62,12 +62,12 @@ it makes a socket with socket(AF_INET, SOCk_STREAM, 0), connects to 127.0.0.1:80
 and then sends data with write. The client is TCP since it uses SOCK_STREAM. TCP is reliable
 connection based system.
 2. What data is the client sending to the server?
-It sends 5 strings defined *messgage, every 1 second, with sleep(1).
+It sends 5 strings defined *message, every 1 second, with sleep(1).
 Understanding the Server:
 1. Explain the argument that the `run_acceptor` thread is passed as an argument.
 it gets a pointer to a struct scceptor_args that main made.
 2. How are received messages stored?
-in a linked list. For each message, BUF_SIZE chunck is malloced, and the message is copied into it. 
+in a linked list. For each message, BUF_SIZE chunk is malloced, and the message is copied into it. 
 3. What does `main()` do with the received messages?
 It waits until all message have arrived, then stops the acceptor thread.(also stops the client
 thread) Then it checks that count is (MAX_CLIENTS * NUM_MSG_PER_CLIENT), and calls collect_all.
@@ -83,13 +83,13 @@ Threads are stopped with 'run' flag.
 Explain the use of non-blocking sockets in this lab.
 
 How are sockets made non-blocking?
-set_non_blocking() adds 0_NONBLOCk with fcntl(fd, F_SETFL, flags|0_NONBLOCK)
+set_non_blocking() adds 0_NONBLOCk with fcntl(fd, F_SETFL, flags|O_NONBLOCK)
 What sockets are made non-blocking?
 the listening socket and each client socket
 Why are these sockets made non-blocking? What purpose does it serve?
 accept() and read() normally block until something arrives, so the thread couldn't check its run
-flag and couldn't be stopped. non-blocking calls return right away, so the loop keep checking run
-and can shut down clearly.
+flag and couldn't be stopped. non-blocking calls return right away, so the loop keeps checking run
+and can shut down cleanly.
 */
 #include <arpa/inet.h>
 #include <errno.h>
