@@ -1,81 +1,102 @@
-/*
+#include <arpa/inet.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#define PORT 8001
+#define BUF_SIZE 1024
+#define ADDR "127.0.0.1"
+
+#define handle_error(msg)                                                                          \
+  do {                                                                                             \
+    perror(msg);                                                                                   \
+    exit(EXIT_FAILURE);                                                                            \
+  } while (0)
+
+#define NUM_MSG 5
+
+static const char *messages[NUM_MSG] = {"Hello", "Apple", "Car", "Green", "Dog"};
+
+int main() {
+  int sfd = socket(AF_INET, SOCK_STREAM, 0);
+  if (sfd == -1) {
+    handle_error("socket");
+  }
+
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(struct sockaddr_in));
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(PORT);
+  if (inet_pton(AF_INET, ADDR, &addr.sin_addr) <= 0) {
+    handle_error("inet_pton");
+  }
+
+  if (connect(sfd, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
+    handle_error("connect");
+  }
+
+  char buf[BUF_SIZE];
+  for (int i = 0; i < NUM_MSG; i++) {
+    sleep(1);
+    // prepare message
+    // this pads the desination with NULL
+    strncpy(buf, messages[i], BUF_SIZE);
+
+    if (write(sfd, buf, BUF_SIZE) == -1) {
+      handle_error("write");
+    } else {
+      printf("Sent: %s\n", messages[i]);
+    }
+  }
+
+  exit(EXIT_SUCCESS);
+}
+#/*
 Questions to answer at top of server.c:
 (You should not need to change client.c)
 Understanding the Client:
 1. How is the client sending data to the server? What protocol?
-   The client creates a socket with socket(AF_INET, SOCK_STREAM, 0), connects
-   to 127.0.0.1:8001 with connect(), and sends data with write(). SOCK_STREAM
-   over AF_INET means TCP over IPv4 (a reliable, connection-oriented byte
-   stream).
-
+it makes a socket with socket(AF_INET, SOCk_STREAM, 0), connects to 127.0.0.1:8001 with connect()
+and then sends data with write. The client is TCP since it uses SOCK_STREAM. TCP is reliable
+connection based system.
 2. What data is the client sending to the server?
-   It sends 5 messages ("Hello", "Apple", "Car", "Green", "Dog"), one per
-   second. Each message is copied into a BUF_SIZE (1024 byte) buffer with
-   strncpy (which pads the rest with NULs), and the whole 1024-byte buffer is
-   written, so every message is a fixed-size 1024-byte chunk containing a
-   NUL-terminated string.
-
+It sends 5 strings defined *messgage, every 1 second, with sleep(1).
 Understanding the Server:
 1. Explain the argument that the `run_acceptor` thread is passed as an argument.
-   It receives a pointer to a `struct acceptor_args` (as void *) created in
-   main(). It holds:
-     - run: an atomic_bool stop flag. main() sets it to false to tell the
-       acceptor to stop accepting clients and shut down.
-     - list_handle: pointer to the shared list (last node + count) where
-       received messages are stored.
-     - list_lock: pointer to the mutex protecting that shared list.
-   The acceptor passes list_handle and list_lock on to each client thread.
-
+it gets a pointer to a struct scceptor_args that main made.
 2. How are received messages stored?
-   In a singly linked list. Each message is copied into a malloc'd
-   BUF_SIZE buffer pointed to by a new list_node's `data`. add_to_list()
-   appends the node after list_handle->last, moves `last` to it, and
-   increments `count`. The list head lives on main()'s stack.
-
+in a linked list. For each message, BUF_SIZE chunck is malloced, and the message is copied into it. 
 3. What does `main()` do with the received messages?
-   After enough messages have arrived, main() stops the acceptor thread (which
-   stops the client threads), checks that count == MAX_CLIENTS *
-   NUM_MSG_PER_CLIENT, then calls collect_all(), which walks the list, prints
-   each message ("Collected: ..."), and frees each node and its data. It then
-   checks that the number collected equals the count and destroys the mutex.
-
+It waits until all message have arrived, then stops the acceptor thread.(also stops the client
+thread) Then it checks that count is (MAX_CLIENTS * NUM_MSG_PER_CLIENT), and calls collect_all.
+collect_all goes through the list print each message, and frees each node and its data. At the end,
+main checks that the number collected matches the count, and destroys the mutex.
 4. How are threads used in this sample code?
-   - The main thread starts the acceptor thread, waits for all messages, then
-     signals shutdown and joins it.
-   - One acceptor thread listens on the server socket and accepts up to
-     MAX_CLIENTS connections.
-   - For every accepted client, the acceptor starts one client thread
-     (run_client) that reads that client's messages and appends them to the
-     shared list under the mutex.
-   Stopping is done cooperatively with the atomic `run` flags, and threads are
-   joined for clean shutdown.
-
-Explain the use of non-blocking sockets in this lab.
-How are sockets made non-blocking?
-   With set_non_blocking(): fcntl(fd, F_GETFL) reads the current flags, and
-   fcntl(fd, F_SETFL, flags | O_NONBLOCK) sets the O_NONBLOCK flag.
-
-What sockets are made non-blocking?
-   The listening (server) socket `sfd` in run_acceptor(), and each accepted
-   client socket `cfd` in run_client().
-
-Why are these sockets made non-blocking? What purpose does it serve?
-   accept() and read() normally block until a connection / data arrives. A
-   thread stuck in them could never check its `run` flag, so it could not be
-   stopped cleanly (e.g. if fewer clients connect than MAX_CLIENTS, accept()
-   would block forever and pthread_join would hang). With O_NONBLOCK they
-   return immediately with EAGAIN/EWOULDBLOCK when nothing is ready, so each
-   loop can keep re-checking its `run` flag and exit promptly on shutdown.
-   (The cost is busy-waiting/polling.)
+Main thread starts one acceptor thread and later stops and joins it.
+Acceptor thread accepts the clients and makes one client thread per client.
+Each client thread reads its client message and adds them to the shared list with mutex locked.
+Threads are stopped with 'run' flag.
 */
+/*
+Explain the use of non-blocking sockets in this lab.
 
+How are sockets made non-blocking?
+set_non_blocking() adds 0_NONBLOCk with fcntl(fd, F_SETFL, flags|0_NONBLOCK)
+What sockets are made non-blocking?
+the listening socket and each client socket
+Why are these sockets made non-blocking? What purpose does it serve?
+accept() and read() normally block until something arrives, so the thread couldn't check its run
+flag and couldn't be stopped. non-blocking calls return right away, so the loop keep checking run
+and can shut down clearly.
+*/
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -87,10 +108,10 @@ Why are these sockets made non-blocking? What purpose does it serve?
 #define MAX_CLIENTS 4
 #define NUM_MSG_PER_CLIENT 5
 
-#define handle_error(msg)                                                      \
-  do {                                                                         \
-    perror(msg);                                                               \
-    exit(EXIT_FAILURE);                                                        \
+#define handle_error(msg)                                                                          \
+  do {                                                                                             \
+    perror(msg);                                                                                   \
+    exit(EXIT_FAILURE);                                                                            \
   } while (0)
 
 struct list_node {
@@ -202,6 +223,7 @@ static void *run_client(void *args) {
       memcpy(new_node->data, msg_buf, BUF_SIZE);
 
       struct list_handle *list_handle = cargs->list_handle;
+      // TODO: Safely use add_to_list to add new_node to the list
       pthread_mutex_lock(cargs->list_lock);
       add_to_list(list_handle, new_node);
       pthread_mutex_unlock(cargs->list_lock);
@@ -239,13 +261,13 @@ static void *run_acceptor(void *args) {
         client_args[num_clients].run = true;
         client_args[num_clients].list_handle = aargs->list_handle;
         client_args[num_clients].list_lock = aargs->list_lock;
+        num_clients++;
 
-        if (pthread_create(&threads[num_clients], NULL, run_client,
-                           &client_args[num_clients]) != 0) {
+        // TODO: Create a new thread to handle the client
+        if (pthread_create(&threads[num_clients - 1], NULL, run_client,
+                           &client_args[num_clients - 1]) != 0) {
           perror("pthread_create");
           close(cfd);
-        } else {
-          num_clients++;
         }
       }
     }
@@ -255,8 +277,9 @@ static void *run_acceptor(void *args) {
 
   // Shutdown and cleanup
   for (int i = 0; i < num_clients; i++) {
-    client_args[i].run = false;       // tell the client thread to stop
-    // Wait for the client thread; it closes its own socket before returning
+    // TODO: Set flag to stop the client thread
+    // TODO: Wait for the client thread and close its socket
+    client_args[i].run = false;
     pthread_join(threads[i], NULL);
   }
 
@@ -287,8 +310,7 @@ int main() {
   };
   pthread_create(&acceptor_thread, NULL, run_acceptor, &aargs);
 
-  // Wait until enough messages are received (busy wait, reading the count
-  // under the mutex to avoid a data race)
+  // TODO: Wait until enough messages are received
   while (true) {
     pthread_mutex_lock(&list_mutex);
     uint32_t count = list_handle.count;
@@ -296,7 +318,6 @@ int main() {
     if (count >= MAX_CLIENTS * NUM_MSG_PER_CLIENT) {
       break;
     }
-    usleep(1000); // avoid burning a full CPU core
   }
 
   aargs.run = false;
